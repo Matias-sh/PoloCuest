@@ -1,0 +1,140 @@
+CREATE TABLE User (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    google_sub TEXT NOT NULL UNIQUE,
+    display_name TEXT,
+    email TEXT NOT NULL UNIQUE,
+    photo_url TEXT,
+    total_points INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE Sector (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    description TEXT,
+    slug TEXT NOT NULL UNIQUE,
+    order_index INTEGER,
+    image_url TEXT,
+    is_active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE Quiz (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    sector_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    time_limit_seconds INTEGER NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY(sector_id) REFERENCES Sector(id)
+);
+
+CREATE TABLE Question (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    quiz_id INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('single','multiple')),
+    order_index INTEGER NOT NULL,
+    FOREIGN KEY(quiz_id) REFERENCES Quiz(id)
+);
+
+CREATE TABLE Choice (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    question_id INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    is_correct INTEGER NOT NULL DEFAULT 0,
+    order_index INTEGER NOT NULL,
+    FOREIGN KEY(question_id) REFERENCES Question(id)
+);
+
+CREATE TABLE Attempt (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    quiz_id INTEGER NOT NULL,
+    sector_id INTEGER NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    elapsed_seconds INTEGER,
+    score INTEGER,
+    answers_json TEXT,
+    synced INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(user_id) REFERENCES User(id),
+    FOREIGN KEY(quiz_id) REFERENCES Quiz(id),
+    FOREIGN KEY(sector_id) REFERENCES Sector(id)
+);
+
+CREATE INDEX idx_user_google_sub ON User(google_sub);
+CREATE INDEX idx_sector_slug ON Sector(slug);
+CREATE INDEX idx_attempt_user_sector ON Attempt(user_id, sector_id);
+CREATE INDEX idx_attempt_synced ON Attempt(synced);
+
+-- User queries
+selectUserByGoogleSub:
+SELECT * FROM User WHERE google_sub = ?;
+
+insertUser:
+INSERT OR REPLACE INTO User(google_sub, display_name, email, photo_url, total_points, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+updateUserPoints:
+UPDATE User SET total_points = ?, updated_at = ? WHERE id = ?;
+
+-- Sector queries
+selectAllSectors:
+SELECT * FROM Sector WHERE is_active = 1 ORDER BY order_index ASC;
+
+selectSectorBySlug:
+SELECT * FROM Sector WHERE slug = ? AND is_active = 1;
+
+insertSector:
+INSERT OR REPLACE INTO Sector(id, name, description, slug, order_index, image_url, is_active)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- Quiz queries
+selectQuizBySectorId:
+SELECT * FROM Quiz WHERE sector_id = ? AND is_active = 1;
+
+insertQuiz:
+INSERT OR REPLACE INTO Quiz(id, sector_id, title, time_limit_seconds, is_active)
+VALUES (?, ?, ?, ?, ?);
+
+-- Question queries
+selectQuestionsByQuizId:
+SELECT * FROM Question WHERE quiz_id = ? ORDER BY order_index ASC;
+
+insertQuestion:
+INSERT OR REPLACE INTO Question(id, quiz_id, text, type, order_index)
+VALUES (?, ?, ?, ?, ?);
+
+-- Choice queries
+selectChoicesByQuestionId:
+SELECT * FROM Choice WHERE question_id = ? ORDER BY order_index ASC;
+
+insertChoice:
+INSERT OR REPLACE INTO Choice(id, question_id, text, is_correct, order_index)
+VALUES (?, ?, ?, ?, ?);
+
+-- Attempt queries
+selectAttemptsByUser:
+SELECT * FROM Attempt WHERE user_id = ? ORDER BY started_at DESC;
+
+selectAttemptByUserAndSector:
+SELECT * FROM Attempt WHERE user_id = ? AND sector_id = ? ORDER BY score DESC LIMIT 1;
+
+selectUnsyncedAttempts:
+SELECT * FROM Attempt WHERE synced = 0 ORDER BY started_at ASC;
+
+insertAttempt:
+INSERT INTO Attempt(user_id, quiz_id, sector_id, started_at, finished_at, elapsed_seconds, score, answers_json, synced)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+markAttemptSynced:
+UPDATE Attempt SET synced = 1 WHERE id = ?;
+
+-- Stats queries
+selectUserStats:
+SELECT
+    COUNT(DISTINCT sector_id) AS sectors_completed,
+    SUM(score) AS total_score,
+    MAX(score) AS best_score,
+    COUNT(*) AS total_attempts
+FROM Attempt WHERE user_id = ?;

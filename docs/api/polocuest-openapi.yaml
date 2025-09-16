@@ -1,0 +1,430 @@
+openapi: 3.0.3
+info:
+  title: PoloCuest API
+  description: |
+    API para la aplicación PoloCuest - Quiz del Polo Científico y Tecnológico de Formosa.
+
+    Los visitantes escanean códigos QR en diferentes sectores para acceder a quizzes
+    educativos con sistema de puntuación y leaderboards globales y por sector.
+  version: 1.0.0
+  contact:
+    name: Soporte PoloCuest
+    email: soporte@cocido.dev
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8000/api
+    description: Desarrollo local
+  - url: https://api.polocuest.app/api
+    description: Producción
+
+security:
+  - BearerAuth: []
+
+paths:
+  /auth/google/:
+    post:
+      summary: Login con Google ID Token
+      description: Autentica un usuario usando un Google ID Token y devuelve tokens JWT
+      tags: [Autenticación]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id_token:
+                  type: string
+                  description: Google ID Token obtenido del cliente
+              required:
+                - id_token
+            example:
+              id_token: "eyJhbGciOiJSUzI1NiIsImtpZCI6..."
+      responses:
+        '200':
+          description: Login exitoso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Token inválido o datos incorrectos
+
+  /sectors/:
+    get:
+      summary: Obtener lista de sectores
+      description: Devuelve todos los sectores activos del Polo Científico
+      tags: [Sectores]
+      responses:
+        '200':
+          description: Lista de sectores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Sector'
+
+  /sectors/{id}/quiz/:
+    get:
+      summary: Obtener quiz de un sector
+      description: Devuelve el quiz completo con preguntas y opciones para un sector específico
+      tags: [Quizzes]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Quiz del sector
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quiz'
+        '404':
+          description: Sector no encontrado
+
+  /attempts/:
+    post:
+      summary: Enviar intento de quiz
+      description: |
+        Envía un intento completo de quiz. El score se calcula en el servidor.
+        Solo se permite un intento por usuario por sector - si se envía un nuevo
+        intento, solo se guarda si el score es mejor que el anterior.
+      tags: [Intentos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttemptRequest'
+      responses:
+        '201':
+          description: Intento guardado exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttemptResponse'
+        '400':
+          description: Datos del intento inválidos
+
+  /leaderboard/:
+    get:
+      summary: Obtener leaderboard
+      description: |
+        Devuelve el leaderboard global o por sector específico.
+        El leaderboard global muestra los usuarios con más puntos totales.
+        El leaderboard por sector muestra los mejores scores para ese sector.
+      tags: [Leaderboard]
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [global, sector]
+          description: Tipo de leaderboard
+        - name: id
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: ID del sector (requerido cuando scope=sector)
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+
+  /me/:
+    get:
+      summary: Obtener perfil del usuario
+      description: Devuelve la información del perfil del usuario autenticado
+      tags: [Perfil]
+      responses:
+        '200':
+          description: Datos del usuario
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        google_sub:
+          type: string
+        display_name:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+        photo_url:
+          type: string
+          format: uri
+          nullable: true
+        total_points:
+          type: integer
+          minimum: 0
+      required:
+        - id
+        - google_sub
+        - email
+        - total_points
+
+    AuthResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: JWT access token (válido por 24 horas)
+        refresh_token:
+          type: string
+          description: JWT refresh token (válido por 7 días)
+        user:
+          $ref: '#/components/schemas/User'
+      required:
+        - access_token
+        - refresh_token
+        - user
+
+    Sector:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        slug:
+          type: string
+        order:
+          type: integer
+          nullable: true
+        image_url:
+          type: string
+          format: uri
+          nullable: true
+      required:
+        - id
+        - name
+        - slug
+      example:
+        id: 1
+        name: "Biotecnología"
+        description: "Sector dedicado a la investigación y desarrollo en biotecnología"
+        slug: "biotecnologia"
+        order: 1
+        image_url: "https://polocuest.app/images/biotecnologia.jpg"
+
+    Quiz:
+      type: object
+      properties:
+        id:
+          type: integer
+        sector_id:
+          type: integer
+        title:
+          type: string
+        time_limit_seconds:
+          type: integer
+          minimum: 60
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Question'
+      required:
+        - id
+        - sector_id
+        - title
+        - time_limit_seconds
+        - questions
+
+    Question:
+      type: object
+      properties:
+        id:
+          type: integer
+        quiz_id:
+          type: integer
+        text:
+          type: string
+        type:
+          type: string
+          enum: [single, multiple]
+        order:
+          type: integer
+        choices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Choice'
+      required:
+        - id
+        - quiz_id
+        - text
+        - type
+        - order
+        - choices
+
+    Choice:
+      type: object
+      properties:
+        id:
+          type: integer
+        question_id:
+          type: integer
+        text:
+          type: string
+        is_correct:
+          type: boolean
+          description: Solo visible en respuestas del servidor, no se envía al cliente
+      required:
+        - id
+        - question_id
+        - text
+        - is_correct
+
+    AttemptRequest:
+      type: object
+      properties:
+        quiz_id:
+          type: integer
+        sector_id:
+          type: integer
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        elapsed_seconds:
+          type: integer
+          minimum: 1
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Answer'
+      required:
+        - quiz_id
+        - sector_id
+        - started_at
+        - finished_at
+        - elapsed_seconds
+        - answers
+      example:
+        quiz_id: 1
+        sector_id: 1
+        started_at: "2024-01-15T10:00:00Z"
+        finished_at: "2024-01-15T10:04:30Z"
+        elapsed_seconds: 270
+        answers:
+          - question_id: 1
+            choice_ids: [1]
+          - question_id: 2
+            choice_ids: [3, 5]
+
+    Answer:
+      type: object
+      properties:
+        question_id:
+          type: integer
+        choice_ids:
+          type: array
+          items:
+            type: integer
+          minItems: 1
+      required:
+        - question_id
+        - choice_ids
+
+    AttemptResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: ID del intento guardado
+        score:
+          type: integer
+          minimum: 0
+          description: Puntaje obtenido en este intento
+        user_total_points:
+          type: integer
+          minimum: 0
+          description: Puntos totales actualizados del usuario
+      required:
+        - id
+        - score
+        - user_total_points
+
+    LeaderboardResponse:
+      type: object
+      properties:
+        scope:
+          type: string
+          enum: [global, sector]
+        sector_id:
+          type: integer
+          nullable: true
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+      required:
+        - scope
+        - entries
+
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+        user:
+          $ref: '#/components/schemas/User'
+        score:
+          type: integer
+          minimum: 0
+        sectors_completed:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: Solo disponible en leaderboard global
+      required:
+        - rank
+        - user
+        - score
+
+tags:
+  - name: Autenticación
+    description: Login y gestión de tokens JWT
+  - name: Sectores
+    description: Sectores del Polo Científico y Tecnológico
+  - name: Quizzes
+    description: Quizzes por sector con preguntas y opciones
+  - name: Intentos
+    description: Envío y gestión de intentos de quiz
+  - name: Leaderboard
+    description: Rankings globales y por sector
+  - name: Perfil
+    description: Información del usuario autenticado
